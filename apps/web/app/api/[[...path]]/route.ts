@@ -590,6 +590,290 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
       return NextResponse.json(enriched);
     }
 
+    // 12. GET /api/opportunities
+    if (path === 'opportunities') {
+      let opportunities = await fetchFromInsForge('opportunities?order=created_at.desc');
+      if (opportunities.length === 0) {
+        const customers = await fetchFromInsForge('customers?limit=1000');
+        const sixtyDaysAgo = Date.now() - 60 * 24 * 60 * 60 * 1000;
+        const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
+
+        const highValueAtRiskCount = customers.filter((c: any) => 
+          c.total_spent > 10000 && 
+          c.last_purchase && 
+          (new Date(c.last_purchase).getTime() < sixtyDaysAgo)
+        ).length;
+
+        const dormantCount = customers.filter((c: any) => 
+          c.last_purchase && 
+          (new Date(c.last_purchase).getTime() < ninetyDaysAgo)
+        ).length;
+
+        const defaultOpps = [
+          {
+            id: 'opp_' + Math.random().toString(36).substring(2, 15),
+            type: 'VIP Churn Prevention',
+            audience: `${highValueAtRiskCount} VIP customers at risk of churning`,
+            potentialrevenue: highValueAtRiskCount * 8500,
+            priority: 'High',
+            channel: 'whatsapp',
+            suggestedcampaign: 'Win-Back Special',
+            created_at: new Date().toISOString()
+          },
+          {
+            id: 'opp_' + Math.random().toString(36).substring(2, 15),
+            type: 'Dormant Re-engagement',
+            audience: `${dormantCount} dormant customers ready to re-engage`,
+            potentialrevenue: dormantCount * 3200,
+            priority: 'Medium',
+            channel: 'whatsapp',
+            suggestedcampaign: 'Loyalty Reward Campaign',
+            created_at: new Date().toISOString()
+          },
+          {
+            id: 'opp_' + Math.random().toString(36).substring(2, 15),
+            type: 'VIP Under-Targeted Alert',
+            audience: 'Top 10% spenders under-targeted this month',
+            potentialrevenue: Math.round(customers.length * 0.1 * 6000),
+            priority: 'Medium',
+            channel: 'email',
+            suggestedcampaign: 'Premium Members Sale',
+            created_at: new Date().toISOString()
+          }
+        ];
+
+        await fetchFromInsForge('opportunities', {
+          method: 'POST',
+          body: JSON.stringify(defaultOpps)
+        });
+
+        opportunities = await fetchFromInsForge('opportunities?order=created_at.desc');
+      }
+
+      // Map back to camelCase for the frontend UI consistency
+      const mapped = opportunities.map((opp: any) => ({
+        id: opp.id,
+        type: opp.type,
+        audience: opp.audience,
+        potentialRevenue: opp.potentialrevenue,
+        priority: opp.priority,
+        channel: opp.channel,
+        suggestedCampaign: opp.suggestedcampaign,
+        created_at: opp.created_at
+      }));
+
+      return NextResponse.json(mapped);
+    }
+
+    // 13. GET /api/opportunities/:id
+    if (path.startsWith('opportunities/')) {
+      const id = path.split('/')[1];
+      const opportunities = await fetchFromInsForge(`opportunities?id=eq.${id}`);
+      const opp = opportunities?.[0];
+      if (!opp) {
+        return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 });
+      }
+      return NextResponse.json({
+        id: opp.id,
+        type: opp.type,
+        audience: opp.audience,
+        potentialRevenue: opp.potentialrevenue,
+        priority: opp.priority,
+        channel: opp.channel,
+        suggestedCampaign: opp.suggestedcampaign,
+        created_at: opp.created_at
+      });
+    }
+
+    // 14. GET /api/insights
+    if (path === 'insights') {
+      const communications = await fetchFromInsForge('communications?limit=5000');
+      const customers = await fetchFromInsForge('customers?limit=1000');
+
+      const whatsappHigh = communications.filter((c: any) => c.channel === 'whatsapp' && c.status === 'converted').length;
+      const emailLow = communications.filter((c: any) => c.channel === 'email' && c.status === 'opened').length;
+      const vipLtv = customers.filter((c: any) => c.total_spent > 20000).length;
+      const chennaiBangalore = customers.filter((c: any) => ['chennai', 'bangalore'].includes(c.city.toLowerCase())).length;
+
+      const whatsappTotal = communications.filter((c: any) => c.channel === 'whatsapp').length;
+      const emailTotal = communications.filter((c: any) => c.channel === 'email').length;
+
+      const whatsappConversion = whatsappTotal > 0 ? (whatsappHigh / whatsappTotal * 100).toFixed(1) : '15';
+      const emailOpenRate = emailTotal > 0 ? (emailLow / emailTotal * 100).toFixed(1) : '22';
+
+      const insights = [
+        { text: `WhatsApp conversion rate stands strong at ${whatsappConversion}% this month`, trend: 'up' },
+        { text: `Email open rates are stabilizing at ${emailOpenRate}% vs last month`, trend: 'neutral' },
+        { text: `VIP segment represents ${vipLtv} customers contributing to higher LTV`, trend: 'up' },
+        { text: `${chennaiBangalore} customers from Chennai and Bangalore drive the majority of conversions`, trend: 'up' },
+        { text: 'Ages 18-35 exhibit a 2.4x higher response rate on WhatsApp', trend: 'up' }
+      ];
+
+      return NextResponse.json(insights);
+    }
+
+    // 15. GET /api/insights/weekly
+    if (path === 'insights/weekly') {
+      let reports = await fetchFromInsForge('weekly_reports?order=week_start.desc');
+      if (reports.length === 0) {
+        const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+        const defaultReports = [
+          {
+            id: 'rep_' + Math.random().toString(36).substring(2, 15),
+            week_start: lastWeek,
+            summary: 'High re-engagement via Winter campaign drove a substantial conversion boost. Chennai customer segments outperformed.',
+            revenue: 125000,
+            created_at: new Date().toISOString()
+          },
+          {
+            id: 'rep_' + Math.random().toString(36).substring(2, 15),
+            week_start: twoWeeksAgo,
+            summary: 'VIP loyalty campaign launched over WhatsApp. VIP response rate exceeded standard average by 35%.',
+            revenue: 187000,
+            created_at: new Date().toISOString()
+          }
+        ];
+
+        await fetchFromInsForge('weekly_reports', {
+          method: 'POST',
+          body: JSON.stringify(defaultReports)
+        });
+
+        reports = await fetchFromInsForge('weekly_reports?order=week_start.desc');
+      }
+
+      return NextResponse.json(reports);
+    }
+
+    // 16. GET /api/recommendations
+    if (path === 'recommendations') {
+      const segments = await fetchFromInsForge('segments?limit=3');
+      const recommendations = [
+        {
+          id: 'rec_1',
+          title: 'Prioritize WhatsApp for Loyalty Boosts',
+          description: 'Analysis shows WhatsApp CTR is 2.3x higher than Email for campaigns under 5,000 audience size.',
+          metric: '+130% Click-Through',
+          impact: 'High',
+          category: 'Channel Optimization'
+        },
+        {
+          id: 'rec_2',
+          title: 'Launch a Win-Back Campaign on Dormant Customers',
+          description: `Dormant customer cohort is growing. Target segment "${segments?.[1]?.name || 'Dormant Customers'}" with a customized comeback offer.`,
+          metric: '₹2.8L Potential Recovery',
+          impact: 'Medium',
+          category: 'Retention'
+        },
+        {
+          id: 'rec_3',
+          title: 'A/B Test Email Subject Lines for Fashion Segment',
+          description: 'Fashion brand campaigns are seeing higher open rates but lower click rates. Refine CTAs and subject lines.',
+          metric: '+15% Conversion Boost',
+          impact: 'Low',
+          category: 'A/B Testing'
+        }
+      ];
+
+      return NextResponse.json(recommendations);
+    }
+
+    // 17. GET /api/recommendations/customer/:customerId
+    if (path.startsWith('recommendations/customer/')) {
+      const customerId = path.split('/').pop() || '';
+      const customers = await fetchFromInsForge(`customers?id=eq.${customerId}`);
+      const customer = customers?.[0];
+      if (!customer) {
+        return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+      }
+
+      let healthRecords = await fetchFromInsForge(`customer_health?customer_id=eq.${customerId}`);
+      let health = healthRecords?.[0];
+
+      if (!health) {
+        const daysSinceLastPurchase = customer.last_purchase
+          ? Math.floor((Date.now() - new Date(customer.last_purchase).getTime()) / (1000 * 60 * 60 * 24))
+          : 999;
+        
+        let score = Math.round(customer.engagement_score * 100);
+        if (daysSinceLastPurchase > 90) score = Math.max(10, score - 30);
+        else if (daysSinceLastPurchase > 60) score = Math.max(20, score - 15);
+        else score = Math.min(100, score + 10);
+
+        let status = 'Healthy';
+        if (score < 30) status = 'Critical';
+        else if (score < 50) status = 'At Risk';
+        else if (score < 75) status = 'Moderate';
+
+        const newHealth = {
+          id: 'ch_' + Math.random().toString(36).substring(2, 15),
+          customer_id: customerId,
+          score,
+          status,
+          last_calculated: new Date().toISOString()
+        };
+
+        await fetchFromInsForge('customer_health', {
+          method: 'POST',
+          body: JSON.stringify([newHealth])
+        });
+
+        health = newHealth;
+      }
+
+      let predictionRecords = await fetchFromInsForge(`predictions?customer_id=eq.${customerId}&limit=1&order=created_at.desc`);
+      let prediction = predictionRecords?.[0];
+
+      if (!prediction) {
+        const daysSinceLastPurchase = customer.last_purchase
+          ? Math.floor((Date.now() - new Date(customer.last_purchase).getTime()) / (1000 * 60 * 60 * 24))
+          : 999;
+        
+        const churnRisk = Math.min(
+          0.95,
+          (daysSinceLastPurchase / 180) * 0.6 + (1 - customer.engagement_score) * 0.4
+        );
+
+        const expectedRev = customer.total_spent > 0 
+          ? parseFloat((customer.total_spent * (1 - churnRisk)).toFixed(2))
+          : 1500;
+
+        const newPrediction = {
+          id: 'pred_' + Math.random().toString(36).substring(2, 15),
+          customer_id: customerId,
+          churn_risk: churnRisk,
+          expected_rev: expectedRev,
+          created_at: new Date().toISOString()
+        };
+
+        await fetchFromInsForge('predictions', {
+          method: 'POST',
+          body: JSON.stringify([newPrediction])
+        });
+
+        prediction = newPrediction;
+      }
+
+      let recommendedAction = 'Enroll in VIP Loyalty Program';
+      if (prediction.churn_risk > 0.6) {
+        recommendedAction = 'Send personalized win-back discount (20% off)';
+      } else if (customer.total_spent < 5000) {
+        recommendedAction = 'Send cross-sell bundle offer with free shipping';
+      }
+
+      return NextResponse.json({
+        customer_id: customerId,
+        customerName: customer.name,
+        healthScore: health.score,
+        healthStatus: health.status,
+        churnRisk: prediction.churn_risk,
+        expectedRevenue: prediction.expected_rev,
+        recommendedAction,
+        lastCalculated: health.last_calculated
+      });
+    }
+
     return NextResponse.json({ error: 'Endpoint not found' }, { status: 404 });
   } catch (error: any) {
     console.error('API GET route error:', error);
@@ -1099,6 +1383,66 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
       });
     }
 
+    // 10. POST /api/opportunities
+    if (path === 'opportunities') {
+      const { type, audience, potentialRevenue, priority, channel, suggestedCampaign } = body;
+      if (!type || !audience || potentialRevenue === undefined || !priority || !channel || !suggestedCampaign) {
+        return NextResponse.json({ error: 'Missing required opportunity fields' }, { status: 400 });
+      }
+
+      const uuid = 'opp_' + Math.random().toString(36).substring(2, 15);
+      const newOpp = {
+        id: uuid,
+        type,
+        audience,
+        potentialrevenue: parseFloat(potentialRevenue),
+        priority,
+        channel,
+        suggestedcampaign: suggestedCampaign,
+        created_at: new Date().toISOString()
+      };
+
+      await fetchFromInsForge('opportunities', {
+        method: 'POST',
+        body: JSON.stringify([newOpp])
+      });
+
+      return NextResponse.json({
+        id: newOpp.id,
+        type: newOpp.type,
+        audience: newOpp.audience,
+        potentialRevenue: newOpp.potentialrevenue,
+        priority: newOpp.priority,
+        channel: newOpp.channel,
+        suggestedCampaign: newOpp.suggestedcampaign,
+        created_at: newOpp.created_at
+      }, { status: 201 });
+    }
+
+    // 11. POST /api/insights/weekly
+    if (path === 'insights/weekly') {
+      const { week_start, summary, revenue } = body;
+      if (!week_start || !summary || revenue === undefined) {
+        return NextResponse.json({ error: 'Missing required weekly report fields' }, { status: 400 });
+      }
+
+      const uuid = 'rep_' + Math.random().toString(36).substring(2, 15);
+      const newReport = {
+        id: uuid,
+        week_start: new Date(week_start).toISOString(),
+        summary,
+        revenue: parseFloat(revenue),
+        created_at: new Date().toISOString()
+      };
+
+      await fetchFromInsForge('weekly_reports', {
+        method: 'POST',
+        body: JSON.stringify([newReport])
+      });
+
+      return NextResponse.json(newReport, { status: 201 });
+    }
+
     return NextResponse.json({ error: 'Endpoint not found' }, { status: 404 });
   } catch (error: any) {
     console.error('API POST route error:', error);
@@ -1149,6 +1493,34 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ p
         method: 'DELETE'
       });
       return NextResponse.json({ success: true, message: 'Segment deleted' });
+    }
+
+    // 3. DELETE /api/opportunities/:id
+    if (path.startsWith('opportunities/')) {
+      const id = path.split('/')[1];
+      const opportunities = await fetchFromInsForge(`opportunities?id=eq.${id}`);
+      if (!opportunities || opportunities.length === 0) {
+        return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 });
+      }
+
+      await fetchFromInsForge(`opportunities?id=eq.${id}`, {
+        method: 'DELETE'
+      });
+      return NextResponse.json({ success: true, message: 'Opportunity deleted' });
+    }
+
+    // 4. DELETE /api/insights/weekly/:id
+    if (path.startsWith('insights/weekly/')) {
+      const id = path.split('/').pop() || '';
+      const reports = await fetchFromInsForge(`weekly_reports?id=eq.${id}`);
+      if (!reports || reports.length === 0) {
+        return NextResponse.json({ error: 'Weekly report not found' }, { status: 404 });
+      }
+
+      await fetchFromInsForge(`weekly_reports?id=eq.${id}`, {
+        method: 'DELETE'
+      });
+      return NextResponse.json({ success: true, message: 'Weekly report deleted' });
     }
 
     return NextResponse.json({ error: 'Endpoint not found' }, { status: 404 });

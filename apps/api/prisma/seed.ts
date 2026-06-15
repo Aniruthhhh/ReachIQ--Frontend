@@ -60,8 +60,12 @@ async function main() {
   await prisma.communication.deleteMany();
   await prisma.campaign.deleteMany();
   await prisma.order.deleteMany();
+  await prisma.customerHealth.deleteMany();
+  await prisma.prediction.deleteMany();
   await prisma.customer.deleteMany();
   await prisma.segment.deleteMany();
+  await prisma.opportunity.deleteMany();
+  await prisma.weeklyReport.deleteMany();
 
   // Create 500 customers
   console.log('👥 Creating 500 customers...');
@@ -189,12 +193,119 @@ async function main() {
 
   const totalOrders = orderData.length;
   console.log(`✅ ${totalComms} communications with events`);
+
+  // 7. Seeding customer health and predictions
+  console.log('🏥 Seeding customer health and predictions...');
+  const healthData = [];
+  const predictionData = [];
+  const now = new Date();
+
+  for (const customer of customers) {
+    const daysSinceLastPurchase = customer.last_purchase
+      ? Math.floor((now.getTime() - new Date(customer.last_purchase).getTime()) / (1000 * 60 * 60 * 24))
+      : 999;
+
+    // Health calculation
+    let healthScore = Math.round(customer.engagement_score * 100);
+    if (daysSinceLastPurchase > 90) healthScore = Math.max(10, healthScore - 30);
+    else if (daysSinceLastPurchase > 60) healthScore = Math.max(20, healthScore - 15);
+    else healthScore = Math.min(100, healthScore + 10);
+
+    let healthStatus = 'Healthy';
+    if (healthScore < 30) healthStatus = 'Critical';
+    else if (healthScore < 50) healthStatus = 'At Risk';
+    else if (healthScore < 75) healthStatus = 'Moderate';
+
+    healthData.push({
+      customer_id: customer.id,
+      score: healthScore,
+      status: healthStatus,
+    });
+
+    // Prediction calculation
+    const churnRisk = Math.min(
+      0.95,
+      (daysSinceLastPurchase / 180) * 0.6 + (1 - customer.engagement_score) * 0.4
+    );
+    const expectedRev = customer.total_spent > 0
+      ? parseFloat((customer.total_spent * (1 - churnRisk)).toFixed(2))
+      : 1500;
+
+    predictionData.push({
+      customer_id: customer.id,
+      churn_risk: churnRisk,
+      expected_rev: expectedRev,
+    });
+  }
+
+  await prisma.customerHealth.createMany({ data: healthData });
+  await prisma.prediction.createMany({ data: predictionData });
+  console.log(`✅ Health and predictions seeded for ${customers.length} customers`);
+
+  // 8. Seeding opportunities
+  console.log('💡 Seeding opportunities...');
+  const highValueAtRiskCount = customers.filter(c => c.total_spent > 10000 && c.last_purchase && (now.getTime() - new Date(c.last_purchase).getTime()) / (1000 * 60 * 60 * 24) > 60).length;
+  const dormantCount = customers.filter(c => c.last_purchase && (now.getTime() - new Date(c.last_purchase).getTime()) / (1000 * 60 * 60 * 24) > 90).length;
+
+  await prisma.opportunity.createMany({
+    data: [
+      {
+        type: 'VIP Churn Prevention',
+        audience: `${highValueAtRiskCount} VIP customers at risk of churning`,
+        potentialRevenue: highValueAtRiskCount * 8500,
+        priority: 'High',
+        channel: 'whatsapp',
+        suggestedCampaign: 'Win-Back Special',
+      },
+      {
+        type: 'Dormant Re-engagement',
+        audience: `${dormantCount} dormant customers ready to re-engage`,
+        potentialRevenue: dormantCount * 3200,
+        priority: 'Medium',
+        channel: 'whatsapp',
+        suggestedCampaign: 'Loyalty Reward Campaign',
+      },
+      {
+        type: 'VIP Under-Targeted Alert',
+        audience: 'Top 10% spenders under-targeted this month',
+        potentialRevenue: Math.round(customers.length * 0.1 * 6000),
+        priority: 'Medium',
+        channel: 'email',
+        suggestedCampaign: 'Premium Members Sale',
+      }
+    ]
+  });
+  console.log('✅ Opportunities seeded');
+
+  // 9. Seeding weekly reports
+  console.log('📊 Seeding weekly reports...');
+  const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  await prisma.weeklyReport.createMany({
+    data: [
+      {
+        week_start: lastWeek,
+        summary: 'High re-engagement via Winter campaign drove a substantial conversion boost. Chennai customer segments outperformed.',
+        revenue: 125000
+      },
+      {
+        week_start: new Date(lastWeek.getTime() - 7 * 24 * 60 * 60 * 1000),
+        summary: 'VIP loyalty campaign launched over WhatsApp. VIP response rate exceeded standard average by 35%.',
+        revenue: 187000
+      }
+    ]
+  });
+  console.log('✅ Weekly reports seeded');
+
   console.log('\n🎉 ReachIQ database seeded successfully!');
   console.log(`   👥 Customers: 500`);
   console.log(`   🛒 Orders: ${totalOrders}`);
   console.log(`   🎯 Segments: ${segments.length}`);
   console.log(`   📣 Campaigns: ${campaigns.length}`);
   console.log(`   📨 Communications: ${totalComms}`);
+  console.log(`   🏥 Health Scores: ${healthData.length}`);
+  console.log(`   🔮 Predictions: ${predictionData.length}`);
+  console.log(`   💡 Opportunities: 3`);
+  console.log(`   📊 Weekly Reports: 2`);
 }
 
 main()

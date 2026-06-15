@@ -29,8 +29,12 @@ router.post('/reset-db', async (req, res) => {
     await prisma.communication.deleteMany();
     await prisma.campaign.deleteMany();
     await prisma.order.deleteMany();
+    await prisma.customerHealth.deleteMany();
+    await prisma.prediction.deleteMany();
     await prisma.customer.deleteMany();
     await prisma.segment.deleteMany();
+    await prisma.opportunity.deleteMany();
+    await prisma.weeklyReport.deleteMany();
 
     // 2. Create 100 new customers
     const customerData = [];
@@ -124,6 +128,100 @@ router.post('/reset-db', async (req, res) => {
       }
     }
 
+    // 7. Seed CustomerHealth and Predictions
+    const healthData = [];
+    const predictionData = [];
+    const now = new Date();
+
+    for (const customer of customers) {
+      const daysSinceLastPurchase = customer.last_purchase
+        ? Math.floor((now.getTime() - new Date(customer.last_purchase).getTime()) / (1000 * 60 * 60 * 24))
+        : 999;
+
+      let healthScore = Math.round(customer.engagement_score * 100);
+      if (daysSinceLastPurchase > 90) healthScore = Math.max(10, healthScore - 30);
+      else if (daysSinceLastPurchase > 60) healthScore = Math.max(20, healthScore - 15);
+      else healthScore = Math.min(100, healthScore + 10);
+
+      let healthStatus = 'Healthy';
+      if (healthScore < 30) healthStatus = 'Critical';
+      else if (healthScore < 50) healthStatus = 'At Risk';
+      else if (healthScore < 75) healthStatus = 'Moderate';
+
+      healthData.push({
+        customer_id: customer.id,
+        score: healthScore,
+        status: healthStatus,
+      });
+
+      const churnRisk = Math.min(
+        0.95,
+        (daysSinceLastPurchase / 180) * 0.6 + (1 - customer.engagement_score) * 0.4
+      );
+      const expectedRev = customer.total_spent > 0
+        ? parseFloat((customer.total_spent * (1 - churnRisk)).toFixed(2))
+        : 1500;
+
+      predictionData.push({
+        customer_id: customer.id,
+        churn_risk: churnRisk,
+        expected_rev: expectedRev,
+      });
+    }
+
+    await prisma.customerHealth.createMany({ data: healthData });
+    await prisma.prediction.createMany({ data: predictionData });
+
+    // 8. Seed Opportunities
+    const highValueAtRiskCount = customers.filter(c => c.total_spent > 10000 && c.last_purchase && (now.getTime() - new Date(c.last_purchase).getTime()) / (1000 * 60 * 60 * 24) > 60).length;
+    const dormantCount = customers.filter(c => c.last_purchase && (now.getTime() - new Date(c.last_purchase).getTime()) / (1000 * 60 * 60 * 24) > 90).length;
+
+    await prisma.opportunity.createMany({
+      data: [
+        {
+          type: 'VIP Churn Prevention',
+          audience: `${highValueAtRiskCount} VIP customers at risk of churning`,
+          potentialRevenue: highValueAtRiskCount * 8500,
+          priority: 'High',
+          channel: 'whatsapp',
+          suggestedCampaign: 'Win-Back Special',
+        },
+        {
+          type: 'Dormant Re-engagement',
+          audience: `${dormantCount} dormant customers ready to re-engage`,
+          potentialRevenue: dormantCount * 3200,
+          priority: 'Medium',
+          channel: 'whatsapp',
+          suggestedCampaign: 'Loyalty Reward Campaign',
+        },
+        {
+          type: 'VIP Under-Targeted Alert',
+          audience: 'Top 10% spenders under-targeted this month',
+          potentialRevenue: Math.round(customers.length * 0.1 * 6000),
+          priority: 'Medium',
+          channel: 'email',
+          suggestedCampaign: 'Premium Members Sale',
+        }
+      ]
+    });
+
+    // 9. Seed Weekly Reports
+    const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    await prisma.weeklyReport.createMany({
+      data: [
+        {
+          week_start: lastWeek,
+          summary: 'High re-engagement via Winter campaign drove a substantial conversion boost. Chennai customer segments outperformed.',
+          revenue: 125000
+        },
+        {
+          week_start: new Date(lastWeek.getTime() - 7 * 24 * 60 * 60 * 1000),
+          summary: 'VIP loyalty campaign launched over WhatsApp. VIP response rate exceeded standard average by 35%.',
+          revenue: 187000
+        }
+      ]
+    });
+
     res.json({ success: true, message: 'Database reset and re-seeded successfully' });
   } catch (error: any) {
     console.error('Reset db error:', error);
@@ -149,7 +247,7 @@ router.get('/overview', async (req, res) => {
   const converted = await prisma.communication.count({ where: { status: 'converted' } });
   const conversionRate = totalComms > 0 ? ((converted / totalComms) * 100).toFixed(1) : '0';
 
-  // AI opportunities
+  // Calculate counts for dynamic seeding
   const highValueAtRisk = await prisma.customer.count({
     where: {
       total_spent: { gt: 10000 },
@@ -163,6 +261,61 @@ router.get('/overview', async (req, res) => {
     },
   });
 
+  // Fetch opportunities dynamically
+  let dbOpps = await prisma.opportunity.findMany({
+    orderBy: { created_at: 'desc' }
+  });
+
+  if (dbOpps.length === 0) {
+    await prisma.opportunity.createMany({
+      data: [
+        {
+          type: 'VIP Churn Prevention',
+          audience: `${highValueAtRisk} VIP customers at risk of churning`,
+          potentialRevenue: highValueAtRisk * 8500,
+          priority: 'High',
+          channel: 'whatsapp',
+          suggestedCampaign: 'Win-Back Special',
+        },
+        {
+          type: 'Dormant Re-engagement',
+          audience: `${dormant} dormant customers ready to re-engage`,
+          potentialRevenue: dormant * 3200,
+          priority: 'Medium',
+          channel: 'whatsapp',
+          suggestedCampaign: 'Loyalty Reward Campaign',
+        },
+        {
+          type: 'VIP Under-Targeted Alert',
+          audience: 'Top 10% spenders under-targeted this month',
+          potentialRevenue: 312000,
+          priority: 'Medium',
+          channel: 'email',
+          suggestedCampaign: 'Premium Members Sale',
+        }
+      ]
+    });
+    dbOpps = await prisma.opportunity.findMany({
+      orderBy: { created_at: 'desc' }
+    });
+  }
+
+  const opportunities = dbOpps.map(opp => {
+    let icon = 'alert';
+    if (opp.type.toLowerCase().includes('dormant') || opp.type.toLowerCase().includes('re-engagement') || opp.type.toLowerCase().includes('users')) icon = 'users';
+    else if (opp.type.toLowerCase().includes('vip') || opp.type.toLowerCase().includes('star')) icon = 'star';
+
+    return {
+      id: opp.id,
+      title: opp.audience,
+      description: `${opp.type} via ${opp.channel.toUpperCase() === 'WHATSAPP' ? 'WhatsApp' : opp.channel.toUpperCase()}`,
+      potentialRevenue: opp.potentialRevenue,
+      action: opp.suggestedCampaign,
+      urgency: opp.priority.toLowerCase(),
+      icon
+    };
+  });
+
   res.json({
     kpis: {
       totalCustomers,
@@ -170,35 +323,7 @@ router.get('/overview', async (req, res) => {
       revenueInfluenced: Math.round(revenueInfluenced),
       conversionRate: parseFloat(conversionRate),
     },
-    opportunities: [
-      {
-        id: '1',
-        title: `${highValueAtRisk} high-value customers at risk of churning`,
-        description: `These customers spent ₹10,000+ but haven't purchased in 60+ days`,
-        potentialRevenue: highValueAtRisk * 8500,
-        action: 'Launch Win-Back Campaign',
-        urgency: 'high',
-        icon: 'alert',
-      },
-      {
-        id: '2',
-        title: `${dormant} dormant customers ready to re-engage`,
-        description: `Last active 90+ days ago. WhatsApp outperforms email by 3x for this group`,
-        potentialRevenue: dormant * 3200,
-        action: 'Send Re-engagement Campaign',
-        urgency: 'medium',
-        icon: 'users',
-      },
-      {
-        id: '3',
-        title: 'VIP customers under-targeted this month',
-        description: 'Top 10% spenders haven\'t received a campaign in 30 days',
-        potentialRevenue: 312000,
-        action: 'Create Exclusive VIP Offer',
-        urgency: 'medium',
-        icon: 'star',
-      },
-    ],
+    opportunities,
     insights: [
       { text: 'WhatsApp engagement increased 18% this month', trend: 'up' },
       { text: 'Email open rates dropped 11% vs last month', trend: 'down' },

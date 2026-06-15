@@ -10,6 +10,9 @@ import campaignsRouter from './routes/campaigns';
 import segmentsRouter from './routes/segments';
 import analyticsRouter from './routes/analytics';
 import aiRouter from './routes/ai';
+import opportunitiesRouter from './routes/opportunities';
+import insightsRouter from './routes/insights';
+import recommendationsRouter from './routes/recommendations';
 
 const app = express();
 const httpServer = createServer(app);
@@ -30,6 +33,9 @@ app.use('/api/campaigns', campaignsRouter);
 app.use('/api/segments', segmentsRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/ai', aiRouter);
+app.use('/api/opportunities', opportunitiesRouter);
+app.use('/api/insights', insightsRouter);
+app.use('/api/recommendations', recommendationsRouter);
 
 // Receipt callback from Channel Service
 app.post('/api/receipt', async (req, res) => {
