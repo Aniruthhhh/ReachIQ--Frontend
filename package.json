@@ -1,0 +1,20 @@
+{
+  "name": "reachiq",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently --names \"API,CHANNEL,WEB\" --prefix-colors \"magenta,cyan,green\" \"npm run dev --workspace=apps/api\" \"npm run dev --workspace=apps/channel\" \"npm run dev --workspace=apps/web\"",
+    "seed": "npm run seed --workspace=apps/api",
+    "setup": "npm install && npm run setup --workspace=apps/api",
+    "db:push": "npm run db:push --workspace=apps/api",
+    "clean": "rm -rf apps/web/.next apps/api/dist apps/channel/dist",
+    "build": "npm run build --workspace=apps/web"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
