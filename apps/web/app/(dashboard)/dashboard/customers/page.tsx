@@ -224,7 +224,7 @@ export default function CustomersPage() {
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  <Link href={`/customers/${c.id}`} className="opacity-0 group-hover:opacity-100 transition-opacity btn-ghost text-xs py-1.5 px-3">
+                  <Link href={`/dashboard/customers/${c.id}`} className="opacity-0 group-hover:opacity-100 transition-opacity btn-ghost text-xs py-1.5 px-3">
                     Profile <ArrowUpRight className="w-3 h-3" />
                   </Link>
                 </td>
